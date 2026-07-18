@@ -296,11 +296,18 @@ final class AppgardenModel: ObservableObject {
             turnID = id
             isTurnRunning = true
             progress = "作業中…"
+            Self.logDiagnostic("turn started id=\(id)")
         case .agentMessageDelta(let delta): agentMessage += delta
         case .itemStarted(let type): progress = "\(Self.displayName(for: type))を処理中…"
-        case .itemCompleted(let type): progress = "\(Self.displayName(for: type))が完了"
+        case .itemCompleted(let type):
+            if type == "agentMessage" {
+                progress = "回答を受け取りました。生成の完了を待っています…"
+            } else {
+                progress = "\(Self.displayName(for: type))が完了"
+            }
         case .turnCompleted(_, let status, let error):
             isTurnRunning = false
+            Self.logDiagnostic("turn completed status=\(status) error=\(error ?? "none") candidate=\(activeCandidate?.candidateID ?? "none")")
             if status == "completed", error == nil, let candidate = activeCandidate {
                 progress = "生成物を検証中…"
                 Task { await finishCandidate(candidate) }
@@ -334,12 +341,15 @@ final class AppgardenModel: ObservableObject {
     private func finishCandidate(_ candidate: AppCandidate) async {
         do {
             let app = try await artifactStore.promote(candidate)
+            Self.logDiagnostic("artifact promoted app=\(app.id) version=\(app.versionID)")
             apps = try await artifactStore.listApps()
+            Self.logDiagnostic("catalog reloaded count=\(apps.count)")
             activeCandidate = nil
             progress = "完了"
             generationFailed = false
             currentApp = nil
             isAppOpen = false
+            isSidebarOpen = false
             toastMessage = "\(app.name)をホームに追加しました"
             newAppID = app.id
             Task { [weak self] in
@@ -349,6 +359,7 @@ final class AppgardenModel: ObservableObject {
             }
         } catch {
             await artifactStore.discard(candidate)
+            Self.logDiagnostic("artifact promotion failed candidate=\(candidate.candidateID) error=\(error.localizedDescription)")
             activeCandidate = nil
             progress = "生成物を格納できませんでした"
             errorMessage = error.localizedDescription
@@ -398,6 +409,10 @@ final class AppgardenModel: ObservableObject {
         case "agentMessage": "回答"
         default: itemType
         }
+    }
+
+    private static func logDiagnostic(_ message: String) {
+        try? FileHandle.standardError.write(contentsOf: Data("[Appgarden] \(message)\n".utf8))
     }
 }
 
