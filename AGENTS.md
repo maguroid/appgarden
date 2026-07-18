@@ -74,7 +74,7 @@ Appgardenは、会話から生まれた小さな個人用アプリを、その�
 - Codex App Serverの契約は固定したCodexバージョンのJSON Schemaとfixtureを正本にし、Swift側は
   使用するmethodだけを狭い手書き`Codable`で扱う。`experimentalApi`はMVPで有効にしない。
 - Appgarden専用の`CODEX_HOME`を使い、利用者の普段使いのCodex環境へ暗黙に依存しない。
-- 利用者がインストール済みのCodexを検出または明示選択し、対応versionを確認する。同梱、再配布、
+- 利用者がインストール済みのCodexを検出または明示選択し、versionを診断表示する。同梱、再配布、
   自動更新はMVPで行わない。
 - Swiftホストが`Foundation.Process`と`Pipe`で`codex app-server`へ`stdio`接続する。WebSocketや
   remote transportをMVPの前提にしない。

@@ -42,7 +42,7 @@ M0aは、サンプルデータを使った自己完結HTMLで、Appgardenの縦�
 
 M0aでは短いfixtureとして再現し、中心ループの手前に置く。
 
-- 対応するCodexが見つかったか、versionが一致したか
+- Codexが見つかり、必要なApp Server methodとresponse shapeが利用できるか
 - 専用環境でサインイン済みか
 - 「Codexを選ぶ」「サインインする」「もう一度確認する」
 

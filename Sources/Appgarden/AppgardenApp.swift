@@ -11,7 +11,7 @@ struct AppgardenApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
-                .frame(minWidth: 960, minHeight: 640)
+                .frame(minWidth: 320, minHeight: 480)
                 .task { await model.connectIfNeeded() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     model.applicationDidBecomeActive()
@@ -52,6 +52,11 @@ final class AppgardenAppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 final class AppgardenModel: ObservableObject {
     @Published var isAppOpen = false
+    @Published var apps: [StoredApp] = []
+    @Published var currentApp: StoredApp?
+    @Published var toastMessage: String?
+    @Published var newAppID: String?
+    @Published var generationFailed = false
     @Published var isSidebarOpen = true
     @Published var connection = "Codexを探しています…"
     @Published var account = "認証状態を確認中"
@@ -72,6 +77,10 @@ final class AppgardenModel: ObservableObject {
     private var turnID: String?
     private var currentLoginID: String?
     private var hasAttemptedConnection = false
+    private let artifactStore = AppArtifactStore()
+    private var activeCandidate: AppCandidate?
+    private var threadIDs: [String: String] = [:]
+    private var lastPrompt = ""
 
     deinit {
         eventTask?.cancel()
@@ -81,6 +90,7 @@ final class AppgardenModel: ObservableObject {
     func connectIfNeeded() async {
         guard !hasAttemptedConnection else { return }
         hasAttemptedConnection = true
+        await bootstrapCatalog()
         await connect()
     }
 
@@ -108,8 +118,8 @@ final class AppgardenModel: ObservableObject {
 
     func chooseCodex() {
         let panel = NSOpenPanel()
-        panel.title = "固定版 Codex CLI を選択"
-        panel.message = "必要な版: \(ProtocolContract.codexVersion)"
+        panel.title = "Codex CLI を選択"
+        panel.message = "動作確認版: \(ProtocolContract.codexVersion)"
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.prompt = "選択"
@@ -119,8 +129,16 @@ final class AppgardenModel: ObservableObject {
         Task { await connect() }
     }
 
-    func openTravelApp() { isAppOpen = true }
-    func closeTravelApp() { isAppOpen = false }
+    func openApp(_ app: StoredApp) {
+        currentApp = app
+        isAppOpen = true
+        isSidebarOpen = false
+    }
+
+    func closeTravelApp() {
+        currentApp = nil
+        isAppOpen = false
+    }
 
     func login() {
         guard let client, isReady, needsLogin, !isLoginInProgress else { return }
@@ -173,28 +191,43 @@ final class AppgardenModel: ObservableObject {
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let client, isReady, !needsLogin, !isTurnRunning else { return }
         prompt = ""
+        lastPrompt = text
         errorMessage = nil
+        generationFailed = false
         agentMessage = ""
         isTurnRunning = true
         progress = "エージェントを開始中…"
 
         Task {
             do {
-                let cwd = try Self.candidateWorkspaceURL()
+                let appID = currentApp?.id ?? "app-\(UUID().uuidString.lowercased())"
+                let candidate = try await artifactStore.makeCandidate(appID: appID, copying: currentApp)
+                activeCandidate = candidate
+                let cwd = candidate.directoryURL
+                let instruction = Self.artifactPrompt(
+                    userPrompt: text,
+                    appID: appID,
+                    versionID: candidate.versionID,
+                    isUpdate: currentApp != nil
+                )
                 let activeThreadID = try await client.startOrResumeThread(
-                    storedThreadID: threadID,
+                    storedThreadID: threadIDs[appID],
                     cwd: cwd
                 )
                 threadID = activeThreadID
+                threadIDs[appID] = activeThreadID
                 turnID = try await client.startTurn(
                     threadID: activeThreadID,
-                    prompt: text,
+                    prompt: instruction,
                     cwd: cwd
                 )
             } catch {
+                if let candidate = activeCandidate { await artifactStore.discard(candidate) }
+                activeCandidate = nil
                 isTurnRunning = false
                 progress = "失敗"
                 errorMessage = error.localizedDescription
+                generationFailed = true
             }
         }
     }
@@ -268,8 +301,17 @@ final class AppgardenModel: ObservableObject {
         case .itemCompleted(let type): progress = "\(Self.displayName(for: type))が完了"
         case .turnCompleted(_, let status, let error):
             isTurnRunning = false
-            progress = status == "completed" ? "完了" : status
-            errorMessage = error
+            if status == "completed", error == nil, let candidate = activeCandidate {
+                progress = "生成物を検証中…"
+                Task { await finishCandidate(candidate) }
+            } else {
+                let failedCandidate = activeCandidate
+                activeCandidate = nil
+                progress = "生成に失敗しました"
+                errorMessage = error ?? "Codexのturnが \(status) で終了しました。"
+                generationFailed = true
+                if let failedCandidate { Task { await artifactStore.discard(failedCandidate) } }
+            }
         case .unsupportedServerRequest(let method):
             errorMessage = "未対応のApp Server要求を拒否しました: \(method)"
         case .log:
@@ -277,11 +319,76 @@ final class AppgardenModel: ObservableObject {
         }
     }
 
-    private static func candidateWorkspaceURL() throws -> URL {
-        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("Appgarden/Workspaces/travel-packing/candidate", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return root
+    func retryGeneration() {
+        guard !lastPrompt.isEmpty else { return }
+        prompt = lastPrompt
+        sendPrompt()
+    }
+
+    func returnHomeAfterFailure() {
+        generationFailed = false
+        errorMessage = nil
+        closeTravelApp()
+    }
+
+    private func finishCandidate(_ candidate: AppCandidate) async {
+        do {
+            let app = try await artifactStore.promote(candidate)
+            apps = try await artifactStore.listApps()
+            activeCandidate = nil
+            progress = "完了"
+            generationFailed = false
+            currentApp = nil
+            isAppOpen = false
+            toastMessage = "\(app.name)をホームに追加しました"
+            newAppID = app.id
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(4))
+                self?.toastMessage = nil
+                self?.newAppID = nil
+            }
+        } catch {
+            await artifactStore.discard(candidate)
+            activeCandidate = nil
+            progress = "生成物を格納できませんでした"
+            errorMessage = error.localizedDescription
+            generationFailed = true
+        }
+    }
+
+    private func bootstrapCatalog() async {
+        do {
+            if let htmlURL = Bundle.module.url(forResource: "travel-packing", withExtension: "html") {
+                let manifest: [String: Any] = [
+                    "id": "travel-packing", "name": "旅のパッキング",
+                    "icon": "🧳", "entrypoint": "index.html", "version": "seed"
+                ]
+                try await artifactStore.ensureSeedApp(
+                    appID: "travel-packing",
+                    manifestData: JSONSerialization.data(withJSONObject: manifest),
+                    entrypointData: Data(contentsOf: htmlURL)
+                )
+            }
+            apps = try await artifactStore.listApps()
+        } catch {
+            errorMessage = "アプリ一覧を読み込めません: \(error.localizedDescription)"
+        }
+    }
+
+    private static func artifactPrompt(userPrompt: String, appID: String, versionID: String, isUpdate: Bool) -> String {
+        """
+        You are generating an Appgarden local web app. Work only in the current working directory.
+        \(isUpdate ? "Modify the existing candidate files." : "Create a new app from an empty candidate directory.")
+        Produce exactly two files and no others:
+        1. index.html — a complete, usable, self-contained local app. Inline all CSS and JavaScript. Do not use network URLs, CDNs, remote fonts, or external resources.
+        2. appgarden.json — valid JSON with at least these exact fields:
+           {"id":"\(appID)","name":"short Japanese app name","icon":"one emoji","entrypoint":"index.html","version":"\(versionID)"}
+        Do not return the artifact only in your message; you must write both files to the working directory.
+        Preserve any unknown fields already present in appgarden.json when updating.
+
+        User request:
+        \(userPrompt)
+        """
     }
 
     private static func displayName(for itemType: String) -> String {
@@ -299,14 +406,55 @@ private struct RootView: View {
 
     var body: some View {
         ZStack {
-            if model.isAppOpen { TravelWorkspaceView() } else { HomeView() }
+            if model.generationFailed {
+                GenerationFailureView()
+            } else if model.isAppOpen, let app = model.currentApp {
+                TravelWorkspaceView(app: app)
+            } else if model.isAppOpen {
+                MissingCurrentAppView()
+            } else {
+                HomeView()
+            }
+
+            if let toast = model.toastMessage {
+                VStack {
+                    HStack {
+                        Spacer()
+                        Text(toast)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(.regularMaterial, in: Capsule())
+                            .shadow(radius: 12)
+                    }
+                    Spacer()
+                }
+                .padding(20)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
+private struct MissingCurrentAppView: View {
+    @EnvironmentObject private var model: AppgardenModel
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "questionmark.app.dashed").font(.system(size: 42))
+            Text("このアプリを開けません").font(.title2.bold())
+            Text("現在版が見つからないか、ファイルが壊れています。")
+                .foregroundStyle(.secondary)
+            Button("ホームに戻る", action: model.closeTravelApp)
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(32)
+    }
+}
+
 private struct HomeView: View {
     @EnvironmentObject private var model: AppgardenModel
+    @AccessibilityFocusState private var focusedAppID: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -322,27 +470,32 @@ private struct HomeView: View {
             }
             .padding(28)
 
-            Spacer()
-
-            Button(action: model.openTravelApp) {
-                VStack(spacing: 18) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 28)
-                            .fill(.blue.gradient)
-                            .frame(width: 128, height: 128)
-                        Image(systemName: "suitcase.rolling.fill")
-                            .font(.system(size: 56))
-                            .foregroundStyle(.white)
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 24)], spacing: 28) {
+                    ForEach(model.apps) { app in
+                        Button { model.openApp(app) } label: {
+                            VStack(spacing: 12) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 24)
+                                        .fill(.blue.gradient)
+                                        .frame(width: 112, height: 112)
+                                    Text(app.icon).font(.system(size: 48))
+                                }
+                                Text(app.name).font(.headline).lineLimit(2)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(8)
+                        .background(
+                            model.newAppID == app.id ? Color.accentColor.opacity(0.16) : .clear,
+                            in: RoundedRectangle(cornerRadius: 20)
+                        )
+                        .accessibilityFocused($focusedAppID, equals: app.id)
                     }
-                    Text("旅のパッキング").font(.title3.bold())
-                    Text("旅行の持ち物を、バッグごとに整理")
-                        .font(.callout).foregroundStyle(.secondary)
                 }
-                .padding(30)
+                .padding(28)
             }
-            .buttonStyle(.plain)
-
-            Spacer()
 
             if model.needsLogin {
                 VStack(spacing: 8) {
@@ -357,43 +510,74 @@ private struct HomeView: View {
             PromptBar()
                 .padding(28)
         }
+        .onChange(of: model.newAppID) { _, value in
+            focusedAppID = value
+        }
     }
 }
 
 private struct TravelWorkspaceView: View {
     @EnvironmentObject private var model: AppgardenModel
+    let app: StoredApp
 
     var body: some View {
-        ZStack(alignment: .trailing) {
-            PackingWebView()
-                .ignoresSafeArea()
+        GeometryReader { proxy in
+            let sidebarWidth = min(360, max(0, proxy.size.width - 24))
+            ZStack(alignment: .trailing) {
+                PackingWebView(pageURL: app.entrypointURL)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .ignoresSafeArea()
 
-            VStack {
-                HStack {
-                    Button(action: model.closeTravelApp) {
-                        Image(systemName: "house.fill")
+                VStack {
+                    HStack {
+                        Button(action: model.closeTravelApp) {
+                            Image(systemName: "house.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Spacer()
+                        Button {
+                            withAnimation(.snappy) { model.isSidebarOpen.toggle() }
+                        } label: {
+                            Image(systemName: model.isSidebarOpen ? "sidebar.right" : "sparkles")
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
-                    .buttonStyle(.borderedProminent)
                     Spacer()
-                    Button {
-                        withAnimation(.snappy) { model.isSidebarOpen.toggle() }
-                    } label: {
-                        Image(systemName: model.isSidebarOpen ? "sidebar.right" : "sparkles")
-                    }
-                    .buttonStyle(.borderedProminent)
                 }
-                Spacer()
-            }
-            .padding(18)
+                .padding(18)
 
-            if model.isSidebarOpen {
-                SidebarView()
-                    .frame(width: 360)
-                    .background(.ultraThickMaterial)
-                    .shadow(color: .black.opacity(0.18), radius: 24, x: -8)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                if model.isSidebarOpen {
+                    SidebarView()
+                        .frame(width: sidebarWidth)
+                        .background(.ultraThickMaterial)
+                        .shadow(color: .black.opacity(0.18), radius: 24, x: -8)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
         }
+    }
+}
+
+private struct GenerationFailureView: View {
+    @EnvironmentObject private var model: AppgardenModel
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 44)).foregroundStyle(.orange)
+            Text("アプリを格納できませんでした").font(.title2.bold())
+            Text(model.errorMessage ?? "生成物を確認できませんでした。")
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 520)
+            HStack {
+                Button("ホームに戻る", action: model.returnHomeAfterFailure)
+                Button("再試行", action: model.retryGeneration)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(32)
     }
 }
 

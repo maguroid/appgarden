@@ -4,16 +4,16 @@ public actor AppServerClient {
     public struct Configuration: Sendable {
         public var selectedCodexURL: URL?
         public var codexHomeURL: URL
-        public var expectedVersion: String
+        public var testedVersion: String
 
         public init(
             selectedCodexURL: URL? = nil,
             codexHomeURL: URL = AppServerClient.defaultCodexHomeURL(),
-            expectedVersion: String = ProtocolContract.codexVersion
+            testedVersion: String = ProtocolContract.codexVersion
         ) {
             self.selectedCodexURL = selectedCodexURL
             self.codexHomeURL = codexHomeURL
-            self.expectedVersion = expectedVersion
+            self.testedVersion = testedVersion
         }
     }
 
@@ -44,18 +44,20 @@ public actor AppServerClient {
 
     public enum ClientError: LocalizedError, Sendable, Equatable {
         case codexNotFound
-        case versionMismatch(expected: String, actual: String)
         case processNotRunning
         case malformedMessage(String)
+        case requiredMethodUnavailable(String)
+        case incompatibleResponse(method: String, detail: String)
         case rpc(code: Int, message: String)
         case terminated(Int32)
 
         public var errorDescription: String? {
             switch self {
             case .codexNotFound: "対応するCodexが見つかりません。"
-            case .versionMismatch(let expected, let actual): "Codexの版が一致しません。必要: \(expected)、検出: \(actual)"
             case .processNotRunning: "Codex App Serverへ接続していません。"
             case .malformedMessage(let detail): "App Serverの応答を解釈できません: \(detail)"
+            case .requiredMethodUnavailable(let method): "このCodexでは必要なApp Server機能を利用できません: \(method)"
+            case .incompatibleResponse(let method, let detail): "このCodexのApp Server応答は互換性がありません（\(method)）: \(detail)"
             case .rpc(let code, let message): "App Serverエラー \(code): \(message)"
             case .terminated(let status): "Codex App Serverが終了しました（status \(status)）。"
             }
@@ -95,8 +97,8 @@ public actor AppServerClient {
             let binary = try resolveCodexBinary()
             let actualVersion = try Self.runAndCapture(binary: binary, arguments: ["--version"])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard actualVersion == configuration.expectedVersion else {
-                throw ClientError.versionMismatch(expected: configuration.expectedVersion, actual: actualVersion)
+            if actualVersion != configuration.testedVersion {
+                emit(.log("Codex version differs from tested reference \(configuration.testedVersion): \(actualVersion)"))
             }
             try FileManager.default.createDirectory(
                 at: configuration.codexHomeURL,
@@ -286,8 +288,13 @@ public actor AppServerClient {
     }
 
     private func request<P: Encodable, R: Decodable>(method: String, params: P) async throws -> R {
-        let value = try await requestValue(method: method, params: params)
-        return try value.decode(R.self)
+        do {
+            let value = try await requestValue(method: method, params: params)
+            do { return try value.decode(R.self) }
+            catch { throw ClientError.incompatibleResponse(method: method, detail: error.localizedDescription) }
+        } catch ClientError.rpc(let code, _) where code == -32601 {
+            throw ClientError.requiredMethodUnavailable(method)
+        }
     }
 
     private func requestValue<P: Encodable>(method: String, params: P) async throws -> JSONValue {

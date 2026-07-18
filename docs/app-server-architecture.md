@@ -55,7 +55,8 @@ MVPではSwiftUIホストが`Foundation.Process`で、利用者の端末へイ�
 JSONL over `stdio`で接続する。WebSocket transport、remote control、常駐daemonは初期前提にしない。
 
 Codexは候補pathを検出するか、利用者が実行ファイルを明示選択する。起動前に`codex --version`を
-実行し、固定した対応versionと一致しない場合は止める。AppgardenによるCodexのinstall、同梱、
+実行してversionを診断表示するが、文字列の不一致だけでは止めない。initializeと利用時の必須method・
+response shapeで互換性を判定する。AppgardenによるCodexのinstall、同梱、
 再配布、更新はMVPで行わない。
 
 起動後は`initialize`と`initialized`を一度行い、新規作成では`thread/start`、生成または変更では
@@ -215,7 +216,7 @@ Host API allowlistで境界を作る。
 ## 技術リスク
 
 - App Serverは変更の可能性があるため、Codexバージョン固定と生成スキーマの差分確認が必要。
-- 利用者のCodex versionとAppgardenの対応versionがずれると起動できないため、検出と説明が必要。
+- reference versionとの差はwarningとして説明し、実行可否は必須App Server契約で判定する。
 - 自由なWebアプリ生成と安全な実行環境の両立が、MVP最大の技術リスク。
 - 生成コードのビルド時間と依存導入が、会話からすぐ触れる体験を損なう可能性がある。
 - データ形式の変更をAIへ任せすぎると、コードのロールバックだけでは復旧できない。
