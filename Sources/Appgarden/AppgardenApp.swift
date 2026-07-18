@@ -57,7 +57,7 @@ final class AppgardenModel: ObservableObject {
     @Published var toastMessage: String?
     @Published var newAppID: String?
     @Published var generationFailed = false
-    @Published var isSidebarOpen = true
+    @Published var isSidebarOpen = false
     @Published var connection = "Codexを探しています…"
     @Published var account = "認証状態を確認中"
     @Published var progress = "待機中"
@@ -196,6 +196,7 @@ final class AppgardenModel: ObservableObject {
         generationFailed = false
         agentMessage = ""
         isTurnRunning = true
+        isSidebarOpen = true
         progress = "エージェントを開始中…"
 
         Task {
@@ -420,32 +421,43 @@ private struct RootView: View {
     @EnvironmentObject private var model: AppgardenModel
 
     var body: some View {
-        ZStack {
-            if model.generationFailed {
-                GenerationFailureView()
-            } else if model.isAppOpen, let app = model.currentApp {
-                TravelWorkspaceView(app: app)
-            } else if model.isAppOpen {
-                MissingCurrentAppView()
-            } else {
-                HomeView()
-            }
-
-            if let toast = model.toastMessage {
-                VStack {
-                    HStack {
-                        Spacer()
-                        Text(toast)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .background(.regularMaterial, in: Capsule())
-                            .shadow(radius: 12)
-                    }
-                    Spacer()
+        GeometryReader { proxy in
+            ZStack(alignment: .trailing) {
+                if model.generationFailed {
+                    GenerationFailureView()
+                } else if model.isAppOpen, let app = model.currentApp {
+                    TravelWorkspaceView(app: app)
+                } else if model.isAppOpen {
+                    MissingCurrentAppView()
+                } else {
+                    HomeView()
                 }
-                .padding(20)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+
+                if !model.generationFailed, !model.isAppOpen, model.isSidebarOpen {
+                    SidebarView()
+                        .frame(width: min(360, max(0, proxy.size.width - 24)))
+                        .background(.ultraThickMaterial)
+                        .shadow(color: .black.opacity(0.18), radius: 24, x: -8)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+
+                if let toast = model.toastMessage {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Text(toast)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                                .background(.regularMaterial, in: Capsule())
+                                .shadow(radius: 12)
+                        }
+                        Spacer()
+                    }
+                    .padding(20)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
+            .animation(.snappy, value: model.isSidebarOpen)
         }
         .background(Color(nsColor: .windowBackgroundColor))
     }

@@ -18,6 +18,43 @@ flowchart LR
 現在は企画・検証準備段階です。最初のMVPでは、一つのアプリを会話から作り、データを保存し、
 使ったあとに改造して、再起動後も使い続けられるところまでを縦断します。
 
+## 起動方法（macOS）
+
+前提はmacOS 15以降、Swift 6を含むCommand Line Tools、インストール済みのCodexです。
+Xcode本体は必要ありません。
+
+### 推奨：アプリとして起動
+
+リポジトリのルートで次を実行します。
+
+```sh
+./scripts/build-app.sh
+open dist/Appgarden.app
+```
+
+2回目以降は、ビルドし直す必要がなければ次だけで起動できます。
+
+```sh
+open dist/Appgarden.app
+```
+
+初回起動時はCodexを自動検出します。接続されない場合だけ、画面右上の「Codexを選択…」から
+インストール済みの`codex`実行ファイルを選んでください。「OpenAIにログイン」が表示された場合は、
+ボタンを押してブラウザでログインを完了し、Appgardenへ戻ります。
+
+起動後は、画面下の入力欄へ作りたいアプリを入力すると生成が始まります。
+
+### 開発時：SwiftPMから起動
+
+```sh
+swift run Appgarden
+```
+
+アプリの実行中はターミナルも動作し続けます。終了後は必要に応じて`Control-C`で停止してください。
+
+`dist/Appgarden.app`はローカル動作確認用で、署名やnotarizationは行いません。配布用の
+Developer ID署名は、SwiftPM resource bundleの配置を含めた配布工程として別途扱います。
+
 ## ドキュメント
 
 - [プロダクトブリーフ](docs/product-brief.md)
