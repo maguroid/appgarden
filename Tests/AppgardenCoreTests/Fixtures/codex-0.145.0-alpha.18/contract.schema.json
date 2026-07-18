@@ -1,0 +1,22 @@
+{
+  "codexVersion": "codex-cli 0.145.0-alpha.18",
+  "generatedWith": "codex app-server generate-json-schema --out <directory>",
+  "experimentalApi": false,
+  "requests": {
+    "initialize": ["clientInfo"],
+    "account/read": ["refreshToken"],
+    "account/login/start": ["type"],
+    "thread/start": [],
+    "thread/resume": ["threadId"],
+    "turn/start": ["threadId", "input"],
+    "turn/interrupt": ["threadId", "turnId"]
+  },
+  "notifications": {
+    "item/agentMessage/delta": ["threadId", "turnId", "itemId", "delta"],
+    "item/started": ["threadId", "turnId", "item"],
+    "item/completed": ["threadId", "turnId", "item"],
+    "turn/started": ["threadId", "turn"],
+    "turn/completed": ["threadId", "turn"]
+    ,"account/login/completed": ["success"]
+  }
+}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>旅のパッキング</title>
+  <style>
+    :root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #eef4ff; color: #17233d; }
+    header { padding: 46px 5vw 28px; background: linear-gradient(135deg,#3478f6,#72a7ff); color: white; }
+    h1 { margin: 0 0 8px; font-size: clamp(28px,4vw,46px); letter-spacing: -.04em; }
+    header p { margin: 0; opacity: .84; }
+    main { padding: 30px 5vw 80px; max-width: 1100px; }
+    .summary { display: flex; gap: 12px; margin-bottom: 22px; }
+    .pill { background: white; padding: 9px 14px; border-radius: 999px; box-shadow: 0 5px 20px #42639a18; font-size: 13px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(235px,1fr)); gap: 18px; }
+    .bag { background: #fff; border: 1px solid #dce7fa; border-radius: 22px; padding: 20px; box-shadow: 0 14px 38px #4569a31b; }
+    .bag h2 { margin: 0 0 5px; font-size: 18px; }
+    .bag small { color: #70809e; }
+    ul { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 10px; }
+    label { display: flex; align-items: center; gap: 10px; padding: 11px; background: #f6f9ff; border-radius: 12px; cursor: pointer; }
+    input { width: 18px; height: 18px; accent-color: #3478f6; }
+    input:checked + span { color: #96a0b2; text-decoration: line-through; }
+  </style>
+</head>
+<body>
+  <header><h1>北海道 3泊4日</h1><p>6月20日 — 6月23日 · 札幌 / 小樽</p></header>
+  <main>
+    <div class="summary"><span class="pill">全6アイテム</span><span class="pill">3つのバッグ</span></div>
+    <section class="grid">
+      <article class="bag"><h2>🧳 スーツケース</h2><small>預け入れ</small><ul><li><label><input type="checkbox"><span>着替え 3日分</span></label></li><li><label><input type="checkbox"><span>洗面ポーチ</span></label></li></ul></article>
+      <article class="bag"><h2>🎒 バックパック</h2><small>機内持ち込み</small><ul><li><label><input type="checkbox"><span>カメラ</span></label></li><li><label><input type="checkbox"><span>モバイルバッテリー</span></label></li></ul></article>
+      <article class="bag"><h2>👜 身につける</h2><small>すぐ取り出す</small><ul><li><label><input type="checkbox"><span>財布</span></label></li><li><label><input type="checkbox"><span>搭乗券</span></label></li></ul></article>
+    </section>
+  </main>
+</body>
+</html>

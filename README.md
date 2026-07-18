@@ -22,6 +22,8 @@ flowchart LR
 
 - [プロダクトブリーフ](docs/product-brief.md)
 - [中心体験とMVP](docs/experience-model.md)
+- [体験設計ブリーフ](docs/design-brief.md)
+- [M0a UX仕様](docs/m0a-ux-spec.md)
 - [Codex App Serverの技術設計](docs/app-server-architecture.md)
 - [実モデル較正ログ](docs/model-calibration.md)
 

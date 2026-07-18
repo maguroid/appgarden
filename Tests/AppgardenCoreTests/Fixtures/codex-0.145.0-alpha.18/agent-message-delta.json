@@ -1,0 +1,1 @@
+{"method":"item/agentMessage/delta","params":{"threadId":"thread_fixture","turnId":"turn_fixture","itemId":"item_fixture","delta":"こんにちは"}}
